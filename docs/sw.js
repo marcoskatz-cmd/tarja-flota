@@ -6,7 +6,7 @@
  * Las teselas del mapa (panel) tampoco se cachean.
  */
 
-const CACHE = 'tarja-flota-v9';
+const CACHE = 'tarja-flota-v10';
 // Los assets van con ?v=N igual que en el HTML. Al publicar un cambio hay que
 // subir el número acá y en index.html, panel.html y ayuda.html.
 const V = '10';
@@ -45,7 +45,7 @@ self.addEventListener('activate', (e) => {
 self.addEventListener('fetch', (e) => {
   const url = new URL(e.request.url);
   if (e.request.method !== 'GET') return;
-  if (url.hostname.indexOf('script.google.com') !== -1) return;
+  if (url.hostname.indexOf('script.google.com') !== -1 || url.hostname.indexOf('ingeco-plataforma.vercel.app') !== -1) return;   // la API nunca se guarda en caché
   if (url.hostname.indexOf('tile.openstreetmap.org') !== -1 || url.hostname.indexOf('unpkg.com') !== -1) return;
 
   // Estilo común de la App INGECO (ingeco.css / ingeco.js): red primero, caché solo sin señal.

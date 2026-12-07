@@ -7,6 +7,34 @@ Nace del código de `tarja-corrientes`, que queda intacto.
 - Diseño: `docs/superpowers/specs/2026-10-19-tarja-flota-design.md`
 - Plan: `docs/superpowers/plans/2026-10-19-tarja-flota.md`
 
+## Desde el 7-dic-2026: el backend corre en la plataforma nueva
+
+La tarja atiende desde `https://ingeco-plataforma.vercel.app/api/tarjas` (Vercel + Neon, repo `ingeco-plataforma`,
+carpeta `sistemas/tarjas`). **La lógica se cambia allá, no acá.** Este repo queda con:
+
+- `docs/` — las pantallas (operario y panel), que llaman a la plataforma. Se publican igual que siempre (push a `main`).
+- `google/` — lo único que sigue corriendo en el Apps Script (versión 41 del despliegue estable):
+  - `Reenvio.gs`: reenvía a la plataforma lo que llegue a la URL vieja `/exec` (celulares con la app sin actualizar) y
+    hace de ayudante de Drive: guarda las fotos en la carpeta `TARJA FLOTA — Fotos`.
+  - `Satelite.gs` + `Espejo.gs` + `Auxiliares.gs` + `TrabajosPendientes.gs`: cada pocos minutos le piden a la
+    plataforma los partes cerrados y los copian a PARTES DIARIOS del área de mantenimiento.
+- `apps-script/` — el backend anterior (versión 37), **solo de referencia** y para los tests. No se publica más:
+  `scripts/deploy.sh` se niega a propósito.
+
+La planilla `TARJA FLOTA — Base de datos` sigue existiendo y se actualiza sola desde la plataforma cada 5 minutos;
+lo que se edite a mano en `CONFIG`, `CHECKLIST_ITEMS`, `OPERADORES_MANUALES`, `EQUIPOS` y `PERSONAL` vuelve a la plataforma.
+
+**Fallas:** la tarja ya no las escribe en TRABAJOS PENDIENTES (un proceso de esa planilla las borraba a los minutos).
+INGECOV las lee directo de la pestaña `PENDIENTES` de la planilla de la tarja y las muestra en "A revisar" con origen
+"Tarja · operador". En el Apps Script está apagado con la propiedad `SAT_TARJAS_TRABAJOS = NO`.
+
+**Vuelta atrás (emergencia):** `clasp deploy -i <deployment estable> -V 37` (vuelve a atender el backend viejo sobre la
+planilla), volver a subir `apps-script/` como versión de trabajo, borrar el disparador `sateliteTarjas`, sacar `tarjas`
+de `SISTEMAS_VIVOS` en la plataforma y reponer la URL `/exec` en `docs/index.html` y `docs/panel.html`.
+
+Lo que sigue más abajo describe el sistema original; las secciones "Deploy", "Instalación" y "Mantenimiento"
+valen para el backend anterior.
+
 ## URLs e IDs
 
 - Operario (PWA): https://marcoskatz-cmd.github.io/tarja-flota/
