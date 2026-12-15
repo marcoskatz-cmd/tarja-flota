@@ -458,8 +458,9 @@ async function verMapa(cont) {
     const icono = L.divIcon({ className: 'pin-wrap', html: `<div class="pin"><span class="punto" style="background:${COLOR[antiguedad(p.ts_pos)]}"></span>${esc(p.codigo)}</div>`, iconSize: null, iconAnchor: [10, 10] });
     const m = L.marker([p.lat, p.lon], { icon: icono }).addTo(capa);
     m.bindPopup(`<b style="font-size:1rem">${esc(p.codigo)}</b><br>${esc(p.descripcion)}<br>${p.operador ? esc(p.operador) + '<br>' : ''}
-      ${p.horom_tarja !== '' ? num(p.horom_tarja) + ' hs · ' : ''}${esc(String(p.ts_pos).slice(0, 16))}<br>
-      <a href="#" data-pop="${esc(p.codigo)}">Ver equipo</a>`);
+      ${p.gps ? 'GPS: ' + (p.encendido === true ? 'motor encendido' : p.encendido === false ? 'motor apagado' : 'sin dato de motor') + (p.velocidad != null ? ' · ' + num(p.velocidad) + ' km/h' : '') + '<br>' : ''}
+      ${p.horom_tarja !== '' ? num(p.horom_tarja) + ' hs · ' : ''}${p.gps ? 'última señal ' : ''}${esc(String(p.ts_pos).slice(0, 16))}<br>
+      ${p.patente !== undefined ? esc(p.patente) : `<a href="#" data-pop="${esc(p.codigo)}">Ver equipo</a>`}`);
     m.on('popupopen', (ev) => {
       const a = ev.popup.getElement().querySelector('[data-pop]');
       if (a) a.onclick = (e2) => { e2.preventDefault(); abrirEquipo(p.codigo); };
@@ -469,7 +470,7 @@ async function verMapa(cont) {
   if (lim.length) mapa.fitBounds(lim, { padding: [30, 30], maxZoom: 14 });
   setTimeout(() => mapa && mapa.invalidateSize(), 60);
   document.getElementById('mapaEstado').textContent = lim.length
-    ? `${lim.length} equipo${lim.length === 1 ? '' : 's'} con posición. Sale del GPS de la última foto de horómetro.`
+    ? `${lim.length} equipo${lim.length === 1 ? '' : 's'} con posición. Los que tienen GPS se ven casi en vivo; el resto sale de la última foto de horómetro.`
     : 'Todavía ningún equipo mandó una foto con GPS.';
 }
 
