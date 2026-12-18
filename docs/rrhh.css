@@ -81,3 +81,15 @@ button.fila { width: 100%; text-align: left; background: var(--superficie); bord
   .papel-firmas div { flex: 1; border-top: 1px solid #000; padding-top: 2px; text-align: center; }
   .papel-pie { margin-top: 6mm; font-size: 7pt; color: #444; }
 }
+
+/* Entrega 2: pestañas, usuarios y horas a revisar (ámbar, como lo cargado a mano pero con borde punteado). */
+.rr-pestanas { display: flex; gap: 4px; background: var(--superficie); border: 1px solid var(--linea); border-radius: var(--radio); padding: 4px; margin: 4px 0 12px; }
+.rr-pestanas button { flex: 1; border: 0; background: transparent; font: inherit; font-weight: 600; padding: 9px 8px; border-radius: var(--radio-s); color: var(--texto-2); cursor: pointer; }
+.rr-pestanas button.activa { background: var(--tinta); color: #fff; }
+.rr-revisar { color: var(--ambar-texto); border-bottom: 2px dotted var(--ambar); }
+small.rr-revisar { font-weight: 500; font-size: .72rem; }
+.etq.rr-inactivo { background: var(--linea); color: var(--texto-2); }
+.rr-ficha { display: grid; gap: 10px; margin-top: 10px; }
+.rr-ficha label { display: flex; flex-direction: column; gap: 4px; font-size: .85rem; color: var(--texto-2); }
+.rr-ficha small { color: var(--texto-3); }
+.rr-ficha .rr-check { flex-direction: row; align-items: center; gap: 8px; font-size: .95rem; color: var(--tinta); }
