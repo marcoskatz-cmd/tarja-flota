@@ -1,0 +1,32 @@
+<!doctype html>
+<html lang="es">
+<head>
+<script>
+// En la PC (prueba local) no hay App INGECO: sesión de prueba. En producción, guard.js exige venir desde la app.
+if (/^(localhost|127\.0\.0\.1)$/.test(location.hostname)) {
+  window.INGECO_SESION = 'prueba-local';
+  window.INGECO_USUARIO = { nombre: 'Prueba RRHH' };
+  window.TARJA_API_URL = location.origin + '/api/tarjas';
+} else {
+  document.write('<script src="https://app.ingecosa.com.ar/guard.js" data-modulo="TARJA_PERSONAL"><\/script>');
+  window.TARJA_API_URL = 'https://ingeco-plataforma.vercel.app/api/tarjas';
+}
+</script>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="theme-color" content="#f5f4f0">
+<title>Tarja de personal</title>
+<style>:root{--azul:#1e3a8a;--azul-claro:#2b4fb3;--azul-suave:#e6ecfb;--tinta:#0f1a3d;--teal:#0e8a7a;--teal-suave:#dcf1ee;--ambar:#d98f00;--ambar-suave:#fff1cf;--ambar-texto:#8a5a00;--alerta:#b8410e;--alerta-suave:#fbe6dc;--fondo:#f5f4f0;--fondo-2:#ebe9e3;--superficie:#fff;--texto:#171c2e;--texto-2:#5b6274;--texto-3:#8a90a0;--linea:#e2dfd7;--linea-fuerte:#c9c5bb;--radio:14px;--radio-s:10px;--barra-h:56px;--cuerpo:system-ui,sans-serif;--display:system-ui,sans-serif}[data-ig-volver]{display:none}</style>
+<link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://app.ingecosa.com.ar/ingeco.css">
+<script src="https://app.ingecosa.com.ar/ingeco.js" defer></script>
+<link rel="stylesheet" href="panel.css?v=12">
+<link rel="stylesheet" href="rrhh.css?v=1">
+</head>
+<body>
+<header class="barra" data-ig-ocultar-en-app><button class="ig-volver" data-ig-volver aria-label="Volver a la App INGECO"><svg class="i" viewBox="0 0 24 24"><path d="M15 18l-6-6 6-6"/></svg></button><img src="logos/ingeco.png" alt="INGECO" onerror="this.remove()"><span class="titulo">Tarja de personal</span></header>
+<main class="vista" id="app"><div class="cargando">Cargando…</div></main>
+<div id="impresion" aria-hidden="true"></div>
+<script src="rrhh.js?v=1"></script>
+</body>
+</html>

@@ -1,0 +1,83 @@
+/* Tarja de personal (RRHH). Usa los tokens y piezas de panel.css; acá solo lo propio.
+   Colores aptos para daltonismo: teal/azul/ámbar, nada de verde ni rojo puros. */
+
+.rr-quincena { display: flex; align-items: center; gap: 10px; margin: 6px 0 12px; }
+.rr-quincena > div { flex: 1; text-align: center; }
+.rr-quincena b { display: block; font-family: var(--display); font-size: 1.05rem; color: var(--tinta); }
+.rr-quincena span { font-size: .82rem; color: var(--texto-2); }
+.rr-quincena .boton { min-width: 44px; font-size: 1.2rem; }
+
+.rr-acciones { display: flex; gap: 8px; margin: 10px 0; flex-wrap: wrap; }
+.rr-acciones input { flex: 1 1 180px; }
+
+button.fila { width: 100%; text-align: left; background: var(--superficie); border: 0; font: inherit; color: inherit; cursor: pointer; }
+.etq.rr-sin { background: var(--ambar-suave); color: var(--ambar-texto); white-space: nowrap; }
+
+.rr-volver { margin: 4px 0 10px; }
+.rr-hoja-cab { margin-bottom: 10px; }
+.rr-nombre { font-family: var(--display); font-size: 1.3rem; font-weight: 600; color: var(--tinta); }
+.rr-hoja-cab .m { color: var(--texto-2); font-size: .88rem; }
+.rr-tot { margin-bottom: 12px; }
+
+.rr-editor { background: var(--ambar-suave); border: 1px solid var(--linea); border-radius: var(--radio); padding: 12px; margin-bottom: 12px; }
+.rr-editor label { display: block; font-size: .85rem; color: var(--texto-2); }
+.rr-editor input { width: 100%; margin-top: 4px; }
+
+.rr-dias { display: grid; gap: 8px; margin-top: 12px; }
+.rr-dia { background: var(--superficie); border: 1px solid var(--linea); border-radius: var(--radio-s); padding: 10px 12px; }
+.rr-dia.libre { background: transparent; border-style: dashed; padding: 6px 12px; }
+.rr-dia.libre .rr-horas { display: none; }
+.rr-dia.libre .rr-fecha { color: var(--texto-3); }
+.rr-fecha { font-size: .9rem; color: var(--texto-2); margin-bottom: 6px; }
+.rr-fecha b { display: inline-block; min-width: 1.6em; color: var(--texto-3); }
+.rr-horas { display: flex; gap: 14px; flex-wrap: wrap; }
+.rr-horas > div span { display: block; font-size: .72rem; text-transform: uppercase; letter-spacing: .06em; color: var(--texto-3); }
+.rr-horas > div { font-size: 1.05rem; font-weight: 600; color: var(--tinta); min-width: 72px; }
+.rr-horas label { font-size: .75rem; color: var(--texto-2); display: flex; flex-direction: column; gap: 2px; }
+.rr-horas input[type=time] { font-size: 1rem; min-width: 110px; }
+.rr-horas input.tocado { border-color: var(--ambar); background: var(--ambar-suave); }
+.rr-dia.libre:has(input) .rr-horas { display: flex; }
+.rr-obs { margin-top: 6px; font-size: .84rem; color: var(--texto-2); }
+
+.rr-sinreg { font-style: italic; font-weight: 400; color: var(--texto-3); font-size: .9rem; }
+.rr-manual { color: var(--ambar-texto); background: var(--ambar-suave); border-radius: 6px; padding: 0 5px; }
+
+.rr-progreso { position: fixed; left: 50%; bottom: 24px; transform: translateX(-50%); z-index: 9999; background: var(--azul); color: #fff; padding: 10px 16px; border-radius: 10px; font-size: .9rem; }
+
+/* En modo edición los días sin trabajar también se pueden completar. */
+.rr-dia.libre:has(input[type=time]) { border-style: solid; background: var(--superficie); }
+
+@media (min-width: 720px) {
+  .rr-dia { display: grid; grid-template-columns: 130px 1fr; column-gap: 12px; align-items: center; }
+  .rr-fecha { margin: 0; }
+  .rr-obs { grid-column: 2; }
+}
+
+/* ---------- impresión: la hoja de papel ---------- */
+#impresion { display: none; }
+@media print {
+  @page { size: A4 portrait; margin: 12mm; }
+  body { background: #fff; }
+  body > *:not(#impresion) { display: none !important; }
+  #impresion { display: block; color: #000; font-family: Arial, Helvetica, sans-serif; }
+  .papel { page-break-after: always; break-after: page; }
+  .papel:last-child { page-break-after: auto; break-after: auto; }
+  .papel table { width: 100%; border-collapse: collapse; }
+  .papel td, .papel th { border: 1px solid #000; padding: 3px 5px; font-size: 9pt; vertical-align: middle; }
+  .papel-cab { margin-bottom: 4px; }
+  .papel-logo { font-size: 22pt; font-weight: 900; width: 34%; }
+  .papel-tit { font-weight: 700; text-align: center; font-size: 10pt; }
+  .papel-et { font-size: 8pt; font-weight: 700; }
+  .papel-nom { font-weight: 700; text-align: center; font-size: 12pt; }
+  .papel-nom small { font-weight: 400; font-size: 8pt; }
+  .papel-tabla th { font-size: 7.5pt; }
+  .papel-tabla td { height: 9.5mm; }
+  .papel-tabla tr.libre td { color: #999; }
+  .papel-obs { font-size: 7.5pt !important; }
+  .papel-tabla tfoot td { font-weight: 700; height: auto; }
+  .papel .rr-sinreg { color: #666; font-style: italic; font-size: 8pt; }
+  .papel .rr-manual { background: none; color: #000; font-style: italic; padding: 0; }
+  .papel-firmas { display: flex; justify-content: space-between; gap: 40px; margin-top: 18mm; font-size: 7.5pt; font-weight: 700; }
+  .papel-firmas div { flex: 1; border-top: 1px solid #000; padding-top: 2px; text-align: center; }
+  .papel-pie { margin-top: 6mm; font-size: 7pt; color: #444; }
+}
