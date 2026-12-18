@@ -7,6 +7,8 @@
   const CLAVES = { personas: 'tf_personas', equipos: 'tf_equipos', items: 'tf_items' };
   // Cuentas de campo (ingreso con DNI) y si el login es opcional u obligatorio: vienen con la nómina.
   const CLAVE_CUENTAS = 'tf_cuentas';
+  // Revisión del equipo al cerrar (entrega 3): { [clasificacion]: puntos }, '*' = genérica.
+  const CLAVE_REVISION = 'tf_revision';
   let memoria = { personas: [], equipos: [], items: [], hoy: '', ts: 0, desdeCache: false, login: 'opcional', cuentas: [] };
   function cuentasDeCache() {
     const c = leer(CLAVE_CUENTAS);
@@ -18,11 +20,6 @@
   }
   function guardar(k, v) {
     try { localStorage.setItem(k, JSON.stringify(v)); } catch (e) { /* sin espacio: seguimos en memoria */ }
-  }
-
-  async function traer(action, campo) {
-    const r = await API.llamar(action);
-    return r[campo];
   }
 
   /**
@@ -48,7 +45,10 @@
     const pedidos = [
       API.llamar('nomina').then((r) => ({ k: 'personas', v: r.personas, login: r.login, cuentas: r.cuentas })),
       API.llamar('equipos').then((r) => ({ k: 'equipos', v: r.equipos, hoy: r.hoy })),
-      traer('items', 'items').then((v) => ({ k: 'items', v }))
+      API.llamar('items').then((r) => {
+        if (r && r.revision && typeof r.revision === 'object') guardar(CLAVE_REVISION, r.revision);
+        return { k: 'items', v: r.items };
+      })
     ];
     const res = await Promise.allSettled(pedidos);
     let desdeCache = false;
@@ -89,6 +89,14 @@
       .sort((a, b) => Number(a.orden) - Number(b.orden));
   }
 
+  /** Puntos de la revisión de cierre de una clasificación; los genéricos si no tiene lista propia. */
+  function revisionPara(clasificacion) {
+    const por = leer(CLAVE_REVISION) || {};
+    const buscada = normalizarTexto_(clasificacion);
+    const clave = buscada ? Object.keys(por).find((c) => c !== '*' && normalizarTexto_(c) === buscada) : '';
+    return por[clave] || por['*'] || [];
+  }
+
   /** Actualiza en caché lo que la app aprendió sola (último operario, horómetro, abierta). */
   function actualizarEquipo(codigo, cambios) {
     const e = equipo(codigo);
@@ -97,5 +105,5 @@
     guardar(CLAVES.equipos, memoria.equipos);
   }
 
-  window.Datos = { cargar, equipo, itemsPara, actualizarEquipo, get: () => memoria };
+  window.Datos = { cargar, equipo, itemsPara, revisionPara, actualizarEquipo, get: () => memoria };
 })();
