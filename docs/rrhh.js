@@ -119,6 +119,7 @@ async function abrirHoja(clave) {
 
 function obsDe(d) {
   const p = d.maquinas.map((m) => `${m.equipo}${m.obra ? ' · ' + m.obra : ''} · ${m.horas_maquina == null ? 'en curso' : hs(m.horas_maquina) + ' h máq.'}`);
+  (d.avisos || []).forEach((a) => p.push('⚠ ' + a));
   if (d.cargo_a) p.push('cargó por la app vieja a las ' + d.cargo_a);
   if (d.corregido_por) p.push('cargado por ' + d.corregido_por + ': ' + d.motivo);
   return p;
@@ -128,7 +129,8 @@ function celdaHora(d, campo) {
   const v = d[campo], o = d['origen_' + campo];
   if (!d.trabajado) return '';
   if (o === 'sin_registrar' || !v) return '<span class="rr-sinreg">sin registrar</span>';
-  return `<span class="${o === 'manual' ? 'rr-manual' : ''}">${esc(v)}</span>`;
+  const masUno = campo === 'salida' && d.entrada && v < d.entrada ? ' <small>(+1 día)</small>' : '';
+  return `<span class="${o === 'manual' ? 'rr-manual' : ''}">${esc(v)}</span>${masUno}`;
 }
 
 function firmaDe(d, campo) {
@@ -206,17 +208,13 @@ async function guardar() {
 // ---------- todas las hojas (PDF y Excel) ----------
 
 async function conTodas(fn) {
-  const total = S.q.operarios.length;
   const aviso = document.createElement('div');
   aviso.className = 'rr-progreso';
+  aviso.textContent = `Preparando ${S.q.operarios.length} hojas…`;
   document.body.appendChild(aviso);
   try {
-    const hojas = [];
-    for (const o of S.q.operarios) {
-      aviso.textContent = `Preparando ${hojas.length + 1} de ${total}…`;
-      hojas.push(await api('rrhh_hoja', { desde: S.desde, clave: o.clave }));
-    }
-    fn(hojas);
+    const q = await api('rrhh_quincena', { desde: S.desde, completas: true });
+    fn(q.hojas);
   } catch (e) {
     alert(e.message || e);
   } finally {
@@ -261,7 +259,8 @@ function bajarExcel(hojas) {
     filas.push([ddmm(d.fecha), h.nombre, h.legajo, d.entrada, d.salida, n(d.horas), d.maquinas.map((m) => m.equipo).join(' + '),
       n(Math.round(hm * 10) / 10), origen, d.corregido_por ? 'sí: ' + d.motivo : '']);
   }));
-  const csv = filas.map((f) => f.map((c) => { const s = String(c == null ? '' : c); return /[;"\n]/.test(s) ? '"' + s.replace(/"/g, '""') + '"' : s; }).join(';')).join('\r\n');
+  // Un texto que empieza con = + - @ Excel lo toma como fórmula: se le antepone un apóstrofo.
+  const csv = filas.map((f) => f.map((c) => { let s = String(c == null ? '' : c); if (/^[=+\-@]/.test(s)) s = "'" + s; return /[;"\n]/.test(s) ? '"' + s.replace(/"/g, '""') + '"' : s; }).join(';')).join('\r\n');
   const a = document.createElement('a');
   a.href = URL.createObjectURL(new Blob(['﻿' + csv], { type: 'text/csv;charset=utf-8' }));
   a.download = 'tarja-personal-' + S.q.desde + '.csv';
