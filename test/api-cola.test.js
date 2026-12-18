@@ -71,6 +71,16 @@ module.exports = {
     await ctx.API.descartarRechazada(rech[0].id);
     assert.strictEqual((await ctx.API.rechazadas()).length, 0);
   },
+  'C3b: un cierre rechazado no guarda las fotos de la revisión (entrega 3)': async () => {
+    const { ctx, setOnline } = armar(() => ({ ok: false, error: 'Esta jornada fue anulada desde el panel.' }));
+    setOnline(false);
+    await ctx.API.enviar('cerrar', { horom_fin: 2, firma: 'data:f', revision: [{ orden: 1, estado: 'PROBLEMA', comentario: 'x', foto: 'data:grande' }, { orden: 2, estado: 'OK', foto: '' }] }, 'CF-03');
+    setOnline(true);
+    await ctx.API.sincronizar(() => {});
+    const rech = await ctx.API.rechazadas();
+    assert.deepStrictEqual(JSON.parse(JSON.stringify(rech[0].datos.revision.map((r) => r.foto))), ['(foto)', '']);
+    assert.strictEqual(rech[0].datos.firma, undefined);
+  },
   'C1: "todavía no llegó la apertura" no es rechazo: el cierre se queda en la cola': async () => {
     const { ctx, setOnline } = armar((b) => b.action === 'cerrar'
       ? { ok: false, error: 'Todavía no llegó la apertura de esta jornada. Se va a reintentar cuando llegue.' }

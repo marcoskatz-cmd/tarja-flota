@@ -30,13 +30,13 @@ module.exports = {
     assert.equal(R.completa(PUNTOS, Object.assign({}, ok, { 2: { estado: 'PROBLEMA', comentario: 'pierde' } })), true, 'la foto es opcional');
     assert.equal(R.completa([], {}), true, 'sin puntos no hay nada que revisar');
   },
-  'paraEnviar: uno por punto, en orden, con el comentario recortado': () => {
+  'paraEnviar: uno por punto, en orden, con su texto (el servidor lo usa si su lista cambió) y el comentario recortado': () => {
     const r = revision().paraEnviar(PUNTOS, { 4: { estado: 'OK' }, 1: { estado: 'OK' }, 2: { estado: 'PROBLEMA', comentario: ' pierde ', foto: 'data:x' }, 3: { estado: 'OK' } });
     assert.deepEqual(JSON.parse(JSON.stringify(r)), [
-      { orden: 1, estado: 'OK', comentario: '', foto: '' },
-      { orden: 2, estado: 'PROBLEMA', comentario: 'pierde', foto: 'data:x' },
-      { orden: 3, estado: 'OK', comentario: '', foto: '' },
-      { orden: 4, estado: 'OK', comentario: '', foto: '' }]);
+      { orden: 1, seccion: 'Motor y niveles', item: 'Combustible', estado: 'OK', comentario: '', foto: '' },
+      { orden: 2, seccion: 'Motor y niveles', item: 'Fugas visibles', estado: 'PROBLEMA', comentario: 'pierde', foto: 'data:x' },
+      { orden: 3, seccion: 'Seguridad', item: 'Cinturón y extintor', estado: 'OK', comentario: '', foto: '' },
+      { orden: 4, seccion: 'Prueba', item: 'Sin alarmas', estado: 'OK', comentario: '', foto: '' }]);
   },
   'Datos guarda la revisión de la ruta items y la busca por clasificación': async () => {
     const ctx = crearContextoFront(['docs/reglas.js', 'docs/datos.js'], { API: { llamar: async (a) => ({

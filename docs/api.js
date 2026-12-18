@@ -90,7 +90,9 @@ async function guardarRechazada(item, error) {
   // Sin las fotos: pesan y ya no se van a enviar. Queda el qué, el cuándo y el porqué.
   const datos = { ...item.datos };
   ['foto_horometro', 'firma'].forEach((k) => { delete datos[k]; });
-  if (Array.isArray(datos.checklist)) datos.checklist = datos.checklist.map((c) => ({ ...c, foto: c && c.foto ? '(foto)' : '' }));
+  ['checklist', 'revision'].forEach((k) => {
+    if (Array.isArray(datos[k])) datos[k] = datos[k].map((c) => ({ ...c, foto: c && c.foto ? '(foto)' : '' }));
+  });
   const r = { id: item.id, action: item.action, equipo: item.equipo, ts: item.ts, ts_rechazo: Date.now(), error, datos };
   await conStore('readwrite', (s) => s.put(r), STORE_RECHAZADAS);
 }

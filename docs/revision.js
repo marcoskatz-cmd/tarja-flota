@@ -26,7 +26,7 @@
   function paraEnviar(puntos, resp) {
     return (puntos || []).map((p) => {
       const r = (resp && resp[p.orden]) || {};
-      return { orden: p.orden, estado: r.estado, comentario: String(r.comentario || '').trim(), foto: r.foto || '' };
+      return { orden: p.orden, seccion: p.seccion, item: p.item, estado: r.estado, comentario: String(r.comentario || '').trim(), foto: r.foto || '' };
     });
   }
 
