@@ -126,7 +126,7 @@ function pintarEncabezado() {
   btnCambiar.hidden = !equipo;
 }
 
-async function iniciar() {
+async function iniciar(yaReingreso) {
   pintar('<div class="cargando">Cargando…</div>');
   try {
     await Datos.cargar();
@@ -143,14 +143,24 @@ async function iniciar() {
   pintarEncabezado();
 
   // Antes que nada, mandar lo que haya quedado en cola sin señal.
-  let sesionCerrada = false;
-  await API.sincronizar((a) => { if (a.tipo === 'sesion') sesionCerrada = true; });
-  if (sesionCerrada) {
+  // Si quedó algo por una sesión cerrada: se le pide el DNI solo a su dueño (una vez); lo de
+  // otra persona espera en el celular a que esa persona vuelva a entrar.
+  let mia = false;
+  const ajenas = new Set();
+  await API.sincronizar((a) => {
+    if (a.tipo !== 'sesion') return;
+    const d = a.item.datos || {};
+    if (quien && quien.id && d.usuario_campo_id === quien.id) mia = true; else ajenas.add(d.operador || 'otra persona');
+  });
+  if (mia && !yaReingreso) {
     await reingresar('Tu sesión se cerró. Volvé a ingresar con tu DNI para mandar lo que quedó guardado.');
-    return iniciar();
+    return iniciar(true);
   }
   const cola = await API.pendientesEnCola();
   pintarCola(cola);
+  if (ajenas.size && !colaAviso.hidden) {
+    colaAviso.insertAdjacentHTML('beforeend', `<small>Hay cargas de ${esc([...ajenas].join(', '))}: se mandan cuando ${ajenas.size === 1 ? 'vuelva' : 'vuelvan'} a entrar con su DNI.</small>`);
+  }
 
   // Si la carga de este equipo todavía está en cola, el servidor no la conoce.
   const propia = cola.filter((c) => c.equipo === equipo.codigo);

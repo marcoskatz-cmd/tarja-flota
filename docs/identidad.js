@@ -36,7 +36,7 @@
       const nombres = [c.nombre].concat(String(c.otros_nombres || '').split(';')).filter((x) => x.trim());
       nombres.forEach((n) => { tapados[clave(n)] = true; });
       return nombres.some(coincide);
-    }).map((c) => ({ nombre: c.nombre, legajo: '', cuenta: c.id }));
+    }).map((c) => ({ nombre: c.nombre, legajo: '', cuenta: c.id, detalle: c.detalle || '' }));
     const sueltos = login === 'obligatorio' ? [] : (personas || [])
       .filter((p) => !tapados[clave(p.nombre)] && coincide(p.nombre))
       .map((p) => ({ nombre: p.nombre, legajo: String(p.legajo || ''), cuenta: '' }));
@@ -111,7 +111,7 @@
       const q = buscar.value.trim();
       const r = opciones_(personas, cuentas, login, q);
       lista.innerHTML = r.length
-        ? r.map((p, i) => `<button class="opcion" data-i="${i}">${esc(p.nombre)}</button>`).join('')
+        ? r.map((p, i) => `<button class="opcion" data-i="${i}">${esc(p.nombre)}${p.detalle ? ` <small>(${esc(p.detalle)})</small>` : ''}</button>`).join('')
         : (q ? `<div class="tenue" style="padding:.6rem 0">No aparece nadie con ese apellido. Probá con menos letras${obligatorio ? '' : ' o tocá "No estoy en la lista"'}.</div>` : '');
       lista.querySelectorAll('.opcion').forEach((b) => {
         b.onclick = () => {

@@ -60,7 +60,7 @@ module.exports = {
     await ctx.API.enviar('abrir', { equipo: 'CF-03', token_campo: 'tok-viejo', usuario_campo_id: 'u1' }, 'CF-03');
     setOnline(true);
     const avisos = [];
-    assert.equal(await ctx.API.sincronizar((a) => avisos.push(a.tipo)), false);
+    await ctx.API.sincronizar((a) => avisos.push(a.tipo));
     assert.deepEqual(avisos, ['sesion']);
     assert.equal((await ctx.API.pendientesEnCola()).length, 1, 'sigue en la cola');
     assert.equal((await ctx.API.rechazadas()).length, 0);
@@ -68,5 +68,24 @@ module.exports = {
     assert.equal(await ctx.API.sincronizar(() => {}), true);
     assert.equal((await ctx.API.pendientesEnCola()).length, 0);
     assert.equal(enviados[enviados.length - 1].token_campo, 'tok-nuevo');
+  },
+  'una carga con la sesión de otra persona cerrada no frena las que vienen detrás': async () => {
+    const { ctx, setOnline } = api.__armar((b) => (b.token_campo === 'tok-viejo-A'
+      ? { ok: false, error: 'Tu sesión se cerró. Volvé a ingresar con tu DNI.' } : { ok: true, data: { tarja: { id: 'T' + b.equipo } } }));
+    setOnline(false);
+    await ctx.API.enviar('abrir', { equipo: 'CF-03', token_campo: 'tok-viejo-A', usuario_campo_id: 'uA', op_id: 'a1' }, 'CF-03');
+    await ctx.API.enviar('abrir', { equipo: 'RTP-09', token_campo: 'tok-B', usuario_campo_id: 'uB', op_id: 'b1' }, 'RTP-09');
+    setOnline(true);
+    ctx.localStorage.setItem('tf_identidad', JSON.stringify({ id: 'uB', token: 'tok-B', nombre: 'B' }));
+    const avisos = [];
+    await ctx.API.sincronizar((a) => avisos.push(a.tipo));
+    assert.deepEqual(avisos, ['sesion', 'ok']);
+    const cola = await ctx.API.pendientesEnCola();
+    assert.deepEqual(cola.map(c => c.equipo), ['CF-03'], 'la de A espera a que A vuelva a entrar');
+  },
+  'en la lista, los homónimos muestran su dato para distinguirse': () => {
+    const { Identidad } = identidad();
+    const r = Identidad.opciones_([], [{ id: 'a', nombre: 'Juan Pérez', detalle: 'legajo 10' }, { id: 'b', nombre: 'Juan Pérez', detalle: 'legajo 20' }], 'opcional', 'perez');
+    assert.deepEqual(r.map(o => o.detalle), ['legajo 10', 'legajo 20']);
   }
 };

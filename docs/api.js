@@ -164,8 +164,9 @@ async function sincronizar(alAvisar) {
         // El servidor todavía no tiene la apertura de este cierre: no es un
         // rechazo, se reintenta en la próxima sincronización.
         if (/no llegó la apertura/i.test(e.message)) { alAvisar && alAvisar({ tipo: 'espera', item: it }); continue; }
-        // Sesión cerrada: no es un rechazo; queda en la cola hasta que vuelva a ingresar con su DNI.
-        if (RE_SESION_CAMPO.test(e.message)) { alAvisar && alAvisar({ tipo: 'sesion', item: it }); return false; }
+        // Sesión cerrada: no es un rechazo; queda en la cola hasta que esa persona vuelva a ingresar
+        // con su DNI. Lo que viene detrás (de esa u otra persona) sigue saliendo.
+        if (RE_SESION_CAMPO.test(e.message)) { alAvisar && alAvisar({ tipo: 'sesion', item: it }); continue; }
         await guardarRechazada(it, e.message);
         await sacarDeCola(it.id);
         alAvisar && alAvisar({ tipo: 'rechazado', item: it, error: e.message });
