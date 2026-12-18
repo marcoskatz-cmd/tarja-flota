@@ -119,7 +119,7 @@ API.alCambiarCola(pintarCola);
 // ---------- arranque ----------
 
 function pintarEncabezado() {
-  hQuien.textContent = quien ? quien.nombre : '';
+  hQuien.textContent = quien ? quien.nombre + (quien.token ? ' ✓' : '') : '';
   hQuien.hidden = !quien;
   hEquipo.textContent = equipo ? equipo.codigo : 'Tarja de equipos';
   hFecha.textContent = equipo ? (equipo.descripcion || '') : '';
@@ -143,7 +143,12 @@ async function iniciar() {
   pintarEncabezado();
 
   // Antes que nada, mandar lo que haya quedado en cola sin señal.
-  await API.sincronizar(() => {});
+  let sesionCerrada = false;
+  await API.sincronizar((a) => { if (a.tipo === 'sesion') sesionCerrada = true; });
+  if (sesionCerrada) {
+    await reingresar('Tu sesión se cerró. Volvé a ingresar con tu DNI para mandar lo que quedó guardado.');
+    return iniciar();
+  }
   const cola = await API.pendientesEnCola();
   pintarCola(cola);
 
@@ -240,7 +245,41 @@ function pantallaSelector() {
 }
 
 btnCambiar.onclick = () => { Selector.borrar(); pantallaSelector(); };
-hQuien.onclick = () => { Identidad.borrar(); pantallaIdentidad(); };
+hQuien.onclick = () => {
+  // Salir: con cuenta de campo también se cierra la sesión en el servidor (si hay señal).
+  if (quien && quien.token) API.llamar('campo_salir', { token: quien.token }).catch(() => {});
+  Identidad.borrar(); pantallaIdentidad();
+};
+
+// ---------- sesión de campo (entrega 2) ----------
+
+function sesionCampo() {
+  return quien && quien.token ? { token_campo: quien.token, usuario_campo_id: quien.id || '' } : {};
+}
+
+/** Vuelve a pedir el DNI (o quién sos, si no tiene cuenta) y resuelve con la identidad nueva. */
+function reingresar(motivo) {
+  return new Promise((resolver) => {
+    const listo = (id) => { quien = id; pintarEncabezado(); resolver(id); };
+    if (quien && quien.id) Identidad.pedirDni(app, { id: quien.id, nombre: quien.nombre }, listo, motivo);
+    else { Identidad.borrar(); Identidad.pantalla(app, listo); }
+  });
+}
+
+/**
+ * Manda abrir/cerrar. Si el servidor dice que la sesión se cerró (o que hace falta el DNI),
+ * pide el DNI y reintenta con lo ya cargado: no se pierde la foto ni la firma.
+ */
+async function enviarConSesion(action, datos, cod) {
+  try {
+    return await API.enviar(action, datos, cod);
+  } catch (e) {
+    if (!API.RE_SESION_CAMPO.test(e.message) && !/ingresar con tu DNI/.test(e.message)) throw e;
+    const id = await reingresar(e.message);
+    Object.assign(datos, { token_campo: id.token || '', usuario_campo_id: id.id || '', operador: id.nombre, legajo: id.legajo || '' });
+    return API.enviar(action, datos, cod);
+  }
+}
 
 // ---------- cámara ----------
 
@@ -270,10 +309,11 @@ function pantallaCamara({ titulo, indicacion, conValor }) {
   });
 
   btn.onclick = conError(async () => {
+    const tsFoto = API.tsLocal();   // hora del celular al sacar la foto (entrega 2: horas de RRHH)
     const foto = Camara.capturar(vid, equipo.codigo, estado.fecha + ' ' + horaLocal());
     Camara.cerrarCamara();
     const volver = () => pantallaCamara({ titulo, indicacion, conValor });
-    conValor(foto, volver);
+    conValor(foto, volver, tsFoto);
   });
 }
 
@@ -284,7 +324,7 @@ function aperturaHorometro() {
   pantallaCamara({
     titulo: 'Foto del horómetro',
     indicacion: 'Que se lean los números completos.',
-    conValor: (foto, repetir) => aperturaValor(foto, repetir)
+    conValor: (foto, repetir, ts) => { borrador.ts_foto_ini = ts; aperturaValor(foto, repetir); }
   });
 }
 
@@ -544,11 +584,13 @@ function aperturaFirma() {
       confirmo_equipo: !!borrador.confirmo_equipo,
       checklist: borrador.checklist || [],
       obra: borrador.obra || '',
+      ts_foto_ini: borrador.ts_foto_ini || '',
+      ...sesionCampo(),
       ...Camara.gpsParaEnvio()
     };
     let r;
     try {
-      r = await API.enviar('abrir', datos, equipo.codigo);
+      r = await enviarConSesion('abrir', datos, equipo.codigo);
     } catch (e) {
       if (e.code === 'CONFIRMAR_EQUIPO') {
         return preguntarEquipo(borrador.horom_ini, estado.sugerido, () => { borrador.confirmo_equipo = true; aperturaFirma(); });
@@ -588,11 +630,11 @@ function pantallaCierre(prefijo, tercero) {
   pantallaCamara({
     titulo: 'Foto del horómetro al terminar',
     indicacion: 'Que se lean los números completos.',
-    conValor: (foto, repetir) => cierreValor(foto, repetir, tercero)
+    conValor: (foto, repetir, ts) => cierreValor(foto, repetir, tercero, ts)
   });
 }
 
-function cierreValor(foto, repetir, tercero) {
+function cierreValor(foto, repetir, tercero, tsFoto) {
   const a = estado.abierta;
   const ini = Number(a.horom_ini);
   const motivos = estado.motivos_cierre_tercero || ['Se olvidó de cerrar', 'Cambio de turno', 'Otro'];
@@ -697,6 +739,8 @@ function cierreValor(foto, repetir, tercero) {
       aceite_trans: litros('fl_trans'),
       grasa,
       implementos: Implementos.valor(),
+      ts_foto_fin: tsFoto || '',
+      ...sesionCampo(),
       ...Camara.gpsParaEnvio()
     };
     if (tercero) datos.motivo_cierre_tercero = motivo;
@@ -705,7 +749,7 @@ function cierreValor(foto, repetir, tercero) {
     else datos.op_id_apertura = a.op_id_apertura;
     let r;
     try {
-      r = await API.enviar('cerrar', datos, equipo.codigo);
+      r = await enviarConSesion('cerrar', datos, equipo.codigo);
     } catch (e) {
       enviar.disabled = false; enviar.textContent = 'Cerrar la jornada';
       throw e;

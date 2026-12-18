@@ -15,7 +15,7 @@ const archivos = fs.readdirSync(__dirname)
   const fallos = [];
   for (const f of archivos) {
     const tests = require(path.join(__dirname, f));
-    for (const nombre of Object.keys(tests)) {
+    for (const nombre of Object.keys(tests).filter((n) => !n.startsWith('__'))) {
       try {
         await tests[nombre]();
         ok++;

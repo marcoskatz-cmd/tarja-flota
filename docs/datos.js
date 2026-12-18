@@ -5,7 +5,13 @@
  */
 (function () {
   const CLAVES = { personas: 'tf_personas', equipos: 'tf_equipos', items: 'tf_items' };
-  let memoria = { personas: [], equipos: [], items: [], hoy: '', ts: 0, desdeCache: false };
+  // Cuentas de campo (ingreso con DNI) y si el login es opcional u obligatorio: vienen con la nómina.
+  const CLAVE_CUENTAS = 'tf_cuentas';
+  let memoria = { personas: [], equipos: [], items: [], hoy: '', ts: 0, desdeCache: false, login: 'opcional', cuentas: [] };
+  function cuentasDeCache() {
+    const c = leer(CLAVE_CUENTAS);
+    if (c && Array.isArray(c.cuentas)) { memoria.cuentas = c.cuentas; memoria.login = c.login === 'obligatorio' ? 'obligatorio' : 'opcional'; }
+  }
 
   function leer(k) {
     try { return JSON.parse(localStorage.getItem(k) || 'null'); } catch (e) { return null; }
@@ -27,6 +33,7 @@
     const p = leer(CLAVES.personas), e = leer(CLAVES.equipos), i = leer(CLAVES.items);
     if (Array.isArray(p) && p.length && Array.isArray(e) && e.length && Array.isArray(i)) {
       memoria.personas = p; memoria.equipos = e; memoria.items = i;
+      cuentasDeCache();
       if (!memoria.hoy) memoria.hoy = new Date().toISOString().slice(0, 10);
       memoria.desdeCache = true;
       memoria.ts = Date.now();
@@ -39,7 +46,7 @@
   /** Refresca lo que pueda y completa con caché. Lanza solo si no hay nada de nada. */
   async function refrescar() {
     const pedidos = [
-      traer('nomina', 'personas').then((v) => ({ k: 'personas', v })),
+      API.llamar('nomina').then((r) => ({ k: 'personas', v: r.personas, login: r.login, cuentas: r.cuentas })),
       API.llamar('equipos').then((r) => ({ k: 'equipos', v: r.equipos, hoy: r.hoy })),
       traer('items', 'items').then((v) => ({ k: 'items', v }))
     ];
@@ -51,9 +58,15 @@
         memoria[k] = r.value.v;
         if (r.value.hoy) memoria.hoy = r.value.hoy;
         guardar(CLAVES[k], r.value.v);
+        if (Array.isArray(r.value.cuentas)) {
+          memoria.cuentas = r.value.cuentas;
+          memoria.login = r.value.login === 'obligatorio' ? 'obligatorio' : 'opcional';
+          guardar(CLAVE_CUENTAS, { login: memoria.login, cuentas: memoria.cuentas });
+        } else if (k === 'personas') cuentasDeCache();
       } else {
         const c = leer(CLAVES[k]);
         if (c) { memoria[k] = c; desdeCache = true; }
+        if (k === 'personas') cuentasDeCache();
       }
     });
     memoria.desdeCache = desdeCache;

@@ -16,6 +16,14 @@ const API_URL = window.TARJA_API_URL;
 // ---------- HTTP ----------
 
 const SIN_SEÑAL = 'No se pudo conectar con el servidor.';
+const RE_SESION_CAMPO = /Volvé a ingresar con tu DNI/;
+
+/** Hora del celular 'yyyy-MM-dd HH:mm:ss' (horas de las fotos, de carga y de envío). */
+function tsLocal() {
+  const d = new Date(), p = (n) => String(n).padStart(2, '0');
+  return d.getFullYear() + '-' + p(d.getMonth() + 1) + '-' + p(d.getDate()) + ' ' + p(d.getHours()) + ':' + p(d.getMinutes()) + ':' + p(d.getSeconds());
+}
+const CON_HORA = ['abrir', 'cerrar'];
 
 async function llamar(action, datos = {}) {
   let r;
@@ -24,7 +32,8 @@ async function llamar(action, datos = {}) {
       method: 'POST',
       // text/plain evita el preflight CORS, que Apps Script no contesta.
       headers: { 'Content-Type': 'text/plain;charset=utf-8' },
-      body: JSON.stringify({ action, ...datos })
+      // ts_envio: el servidor lo compara con su reloj para saber si la hora del celular es confiable.
+      body: JSON.stringify(CON_HORA.includes(action) ? { action, ...datos, ts_envio: tsLocal() } : { action, ...datos })
     });
   } catch (e) {
     // Sin red, fetch tira un TypeError, no devuelve una respuesta fallada.
@@ -119,6 +128,10 @@ async function avisar() {
   oyentes.forEach((fn) => fn(p));
 }
 
+function identidadGuardada() {
+  try { return JSON.parse(localStorage.getItem('tf_identidad') || 'null'); } catch (e) { return null; }
+}
+
 let sincronizando = false;
 // op_id de apertura → tarja_id, para que un cierre encolado encuentre su jornada.
 const aperturasEnviadas = {};
@@ -135,6 +148,9 @@ async function sincronizar(alAvisar) {
     const items = await pendientesEnCola();
     for (const it of items) {
       const res = resolverTarjaId_(it, aperturasEnviadas);
+      // Si la persona que la cargó volvió a ingresar con su DNI, sale con su sesión nueva.
+      const yo = identidadGuardada();
+      if (res.datos.usuario_campo_id && yo && yo.id === res.datos.usuario_campo_id && yo.token) res.datos.token_campo = yo.token;
       try {
         const data = await llamar(it.action, res.datos);
         if (it.action === 'abrir' && data && data.tarja) aperturasEnviadas[it.datos.op_id] = data.tarja.id;
@@ -148,6 +164,8 @@ async function sincronizar(alAvisar) {
         // El servidor todavía no tiene la apertura de este cierre: no es un
         // rechazo, se reintenta en la próxima sincronización.
         if (/no llegó la apertura/i.test(e.message)) { alAvisar && alAvisar({ tipo: 'espera', item: it }); continue; }
+        // Sesión cerrada: no es un rechazo; queda en la cola hasta que vuelva a ingresar con su DNI.
+        if (RE_SESION_CAMPO.test(e.message)) { alAvisar && alAvisar({ tipo: 'sesion', item: it }); return false; }
         await guardarRechazada(it, e.message);
         await sacarDeCola(it.id);
         alAvisar && alAvisar({ tipo: 'rechazado', item: it, error: e.message });
@@ -166,6 +184,7 @@ async function sincronizar(alAvisar) {
  */
 async function enviar(action, datos, equipo) {
   const conOp = { ...datos, op_id: datos.op_id || crypto.randomUUID() };
+  if (CON_HORA.includes(action) && !conOp.ts_carga) conOp.ts_carga = tsLocal();
   try {
     const data = await llamar(action, conOp);
     return { encolado: false, data, op_id: conOp.op_id };
@@ -184,4 +203,4 @@ document.addEventListener('visibilitychange', () => {
   if (!document.hidden) sincronizar(() => {});
 });
 
-window.API = { llamar, enviar, sincronizar, pendientesEnCola, alCambiarCola, avisar, rechazadas, descartarRechazada, SIN_SEÑAL };
+window.API = { llamar, enviar, sincronizar, pendientesEnCola, alCambiarCola, avisar, rechazadas, descartarRechazada, SIN_SEÑAL, RE_SESION_CAMPO, tsLocal };

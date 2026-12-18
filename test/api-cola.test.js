@@ -55,6 +55,7 @@ function armar(respuestas) {
 }
 
 module.exports = {
+  __armar: armar,
   'C3: un rechazo del servidor sale de la cola pero queda en rechazadas con el mensaje': async () => {
     const { ctx, idb, setOnline } = armar(() => ({ ok: false, error: 'Ya hay una jornada abierta en CF-03.' }));
     setOnline(false);
