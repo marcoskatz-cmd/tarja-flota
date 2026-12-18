@@ -7,9 +7,12 @@
  *
  * Orden:
  *   Primera vez → ¿quién sos? (nómina) → ¿qué equipo? (con pistas y confirmación)
- *   Apertura    → foto del horómetro con el valor debajo → checklist (una vez por
- *                 equipo y día) → firma → enviar
- *   Cierre      → foto del horómetro con el valor debajo
+ *   Apertura    → foto del horómetro con el valor debajo → obra → enviar (entrega 3:
+ *                 sin revisión ni firma, solo la hora de arranque)
+ *   Cierre      → foto del horómetro con el valor debajo → revisión del equipo por
+ *                 clasificación (con implementos) → consumos y firma → ¡Carga registrada!
+ *                 Mismos pasos y textos que la app vieja de PARTES DIARIOS.
+
  *   Quedó abierta por otro → cerrarla yo (foto + valor + motivo) → después abro la mía
  *
  * Funciona sin señal: datos de referencia cacheados (Datos), cargas en cola
@@ -170,7 +173,7 @@ async function iniciar(yaReingreso) {
     estado = await API.llamar('estado', { equipo: equipo.codigo });
     estado.offline = false;
     try { localStorage.setItem('tf_pd_' + equipo.codigo, JSON.stringify(estado.pd || {})); } catch (e) { }
-    if (estado.abierta) guardarAbiertaLocal(equipo.codigo, { tarja_id: estado.abierta.tarja_id, operador: estado.abierta.operador, legajo: estado.abierta.legajo, horom_ini: estado.abierta.horom_ini, ts: estado.abierta.ts_apertura, enviada: true });
+    if (estado.abierta) guardarAbiertaLocal(equipo.codigo, { tarja_id: estado.abierta.tarja_id, operador: estado.abierta.operador, legajo: estado.abierta.legajo, horom_ini: estado.abierta.horom_ini, ts: estado.abierta.ts_apertura, enviada: true, revision_al_cierre: estado.abierta.revision_al_cierre === true });
     else borrarAbiertaLocal(equipo.codigo);
   } catch (e) {
     estado = estadoDesdeCache();
@@ -187,11 +190,13 @@ function estadoDesdeCache() {
     fecha: hoyLocal(),
     equipo: equipo.codigo,
     tipo_rodado: equipo.tipo_rodado,
-    abierta: ab ? { tarja_id: ab.tarja_id || '', operador: ab.operador, legajo: ab.legajo, horom_ini: ab.horom_ini, ts_apertura: ab.ts, op_id_apertura: ab.op_id } : null,
+    // Sin el dato, la apertura es de la versión anterior (con revisión y firma): el cierre no las pide.
+    abierta: ab ? { tarja_id: ab.tarja_id || '', operador: ab.operador, legajo: ab.legajo, horom_ini: ab.horom_ini, ts_apertura: ab.ts, op_id_apertura: ab.op_id, revision_al_cierre: ab.revision_al_cierre === true } : null,
     sugerido: (equipo.horom_tarja === '' || equipo.horom_tarja == null) ? null : Number(equipo.horom_tarja),
     origen_horom: equipo.origen_horom || '',
     checklist_pendiente: !(ab && ab.fecha === hoyLocal()) && localStorage.getItem('tf_checklist_' + equipo.codigo) !== hoyLocal(),
     items: Datos.itemsPara(equipo.tipo_rodado),
+    revision: Datos.revisionPara(equipo.clasificacion),
     motivos_cierre_tercero: ['Se olvidó de cerrar', 'Cambio de turno', 'Otro'],
     pd: listasPDLocal(equipo.codigo)
   };
@@ -293,7 +298,7 @@ async function enviarConSesion(action, datos, cod) {
 
 // ---------- cámara ----------
 
-function pantallaCamara({ titulo, indicacion, conValor }) {
+function pantallaCamara({ titulo, indicacion, conValor, alVolver }) {
   pintar(`
     <h2>${titulo}</h2>
     <div class="camara tarjeta" style="padding:0">
@@ -306,7 +311,7 @@ function pantallaCamara({ titulo, indicacion, conValor }) {
   `);
   const vid = document.getElementById('vid');
   const btn = document.getElementById('btnFoto');
-  document.getElementById('btnVolver').onclick = () => { Camara.cerrarCamara(); pantallaInicio(); };
+  document.getElementById('btnVolver').onclick = () => { Camara.cerrarCamara(); (alVolver || pantallaInicio)(); };
 
   Camara.abrirCamara(vid).then(() => {
     btn.disabled = false;
@@ -322,7 +327,7 @@ function pantallaCamara({ titulo, indicacion, conValor }) {
     const tsFoto = API.tsLocal();   // hora del celular al sacar la foto (entrega 2: horas de RRHH)
     const foto = Camara.capturar(vid, equipo.codigo, estado.fecha + ' ' + horaLocal());
     Camara.cerrarCamara();
-    const volver = () => pantallaCamara({ titulo, indicacion, conValor });
+    const volver = () => pantallaCamara({ titulo, indicacion, conValor, alVolver });
     conValor(foto, volver, tsFoto);
   });
 }
@@ -395,107 +400,8 @@ function preguntarEquipo(v, sugerido, alConfirmar) {
 }
 
 function siguienteTrasHorometro() {
-  if (estado.checklist_pendiente) return aperturaChecklist();
+  // Entrega 3: la revisión del equipo pasó al cierre, como en la app vieja.
   aperturaObra();
-}
-
-// ---------- apertura: checklist ----------
-
-function aperturaChecklist() {
-  const items = estado.items;
-  pintar(`
-    <h2>Revisión del equipo</h2>
-    <p class="ayuda">Un toque por ítem. Si algo está mal, marcá Falla y sacá una foto.</p>
-    <div class="tarjeta">
-      ${items.map((i) => `
-        <div class="item" data-orden="${i.orden}">
-          <div class="texto">${i.orden}. ${esc(i.item)}</div>
-          <div class="opciones">
-            <button class="ok" data-estado="OK">✓ Bien</button>
-            <button class="problema" data-estado="PROBLEMA">✕ Falla</button>
-          </div>
-          <div class="detalle" hidden></div>
-        </div>`).join('')}
-    </div>
-    <button class="principal" id="seguir" disabled>Falta responder</button>
-  `);
-
-  const respuestas = {};
-  const btn = document.getElementById('seguir');
-
-  function revisar() {
-    const completo = items.every((i) => {
-      const r = respuestas[i.orden];
-      return r && (r.estado === 'OK' || (r.foto && r.comentario));
-    });
-    btn.disabled = !completo;
-    btn.textContent = completo ? 'Continuar' : `Falta responder (${items.filter((i) => respuestas[i.orden]).length}/${items.length})`;
-  }
-
-  function armarDetalle(item, r, detalle) {
-    detalle.hidden = false;
-    detalle.innerHTML = `
-      <label>Foto de la falla</label>
-      ${r.foto ? `<img class="previa" src="${r.foto}" alt="">` : ''}
-      <div style="height:.5rem"></div>
-      <button class="secundaria btn-foto">${r.foto ? 'Repetir la foto' : 'Sacar foto'}</button>
-      <label>¿Qué pasa?</label>
-      <textarea rows="2" placeholder="Contá brevemente qué viste">${esc(r.comentario || '')}</textarea>`;
-    const txt = detalle.querySelector('textarea');
-    txt.oninput = () => { r.comentario = txt.value.trim(); revisar(); };
-    detalle.querySelector('.btn-foto').onclick = conError(() => {
-      pantallaCamara({
-        titulo: item.item,
-        indicacion: 'Que se vea la falla.',
-        conValor: (f) => aperturaChecklistRestaurar(respuestas, f, item.orden)
-      });
-    });
-  }
-
-  app.querySelectorAll('.item').forEach((div) => {
-    const orden = Number(div.dataset.orden);
-    const item = items.find((i) => i.orden === orden);
-    const detalle = div.querySelector('.detalle');
-    div.querySelectorAll('.opciones button').forEach((b) => {
-      b.onclick = () => {
-        div.querySelectorAll('.opciones button').forEach((x) => x.classList.remove('elegido'));
-        b.classList.add('elegido');
-        if (b.dataset.estado === 'OK') {
-          respuestas[orden] = { orden, estado: 'OK' };
-          detalle.hidden = true; detalle.innerHTML = '';
-          return revisar();
-        }
-        respuestas[orden] = { orden, estado: 'PROBLEMA', foto: null, comentario: '' };
-        armarDetalle(item, respuestas[orden], detalle);
-        revisar();
-      };
-    });
-  });
-
-  if (aperturaChecklist._restaurar) {
-    const { previas, foto, orden } = aperturaChecklist._restaurar;
-    aperturaChecklist._restaurar = null;
-    Object.assign(respuestas, previas);
-    respuestas[orden].foto = foto;
-    items.forEach((i) => {
-      const r = respuestas[i.orden];
-      if (!r) return;
-      const div = app.querySelector(`.item[data-orden="${i.orden}"]`);
-      div.querySelector(r.estado === 'OK' ? '.ok' : '.problema').classList.add('elegido');
-      if (r.estado === 'PROBLEMA') armarDetalle(i, r, div.querySelector('.detalle'));
-    });
-    revisar();
-  }
-
-  btn.onclick = conError(() => {
-    borrador.checklist = items.map((i) => respuestas[i.orden]);
-    aperturaObra();
-  });
-}
-
-function aperturaChecklistRestaurar(previas, foto, orden) {
-  aperturaChecklist._restaurar = { previas: JSON.parse(JSON.stringify(previas)), foto, orden };
-  aperturaChecklist();
 }
 
 // ---------- apertura: obra ----------
@@ -511,7 +417,7 @@ function aperturaObra() {
       <input type="text" id="buscaObra" placeholder="Ej.: Avenida Mitre" value="${esc(previa)}" autocomplete="off">
       <div class="opciones-col" id="listaObras" style="margin-top:.6rem"></div>
     </div>
-    <button class="principal" id="seguir" disabled>Continuar</button>
+    <button class="principal" id="seguir" disabled>Empezar la jornada</button>
   `);
   const input = document.getElementById('buscaObra');
   const lista = document.getElementById('listaObras');
@@ -530,38 +436,66 @@ function aperturaObra() {
     const v = input.value.trim();
     if (elegida && v !== elegida) elegida = '';
     seguir.disabled = !v;
-    seguir.textContent = v && !elegida && !obras.some((o) => normalizarTexto_(o) === normalizarTexto_(v)) ? `Usar "${v}"` : 'Continuar';
+    seguir.textContent = v && !elegida && !obras.some((o) => normalizarTexto_(o) === normalizarTexto_(v)) ? `Usar "${v}" y empezar` : 'Empezar la jornada';
   }
   input.oninput = () => { revisar(); pintarLista(); };
   pintarLista(); revisar();
 
-  seguir.onclick = () => {
+  seguir.onclick = conError(async () => {
     const v = input.value.trim();
     const exacta = obras.find((o) => normalizarTexto_(o) === normalizarTexto_(v));
     borrador.obra = exacta || v;
     localStorage.setItem('tf_obra_' + equipo.codigo, borrador.obra);
-    aperturaFirma();
-  };
+    return enviarApertura(seguir);
+  });
 }
 
-// ---------- apertura: firma y envío ----------
+// ---------- apertura: envío ----------
 
-function aperturaFirma() {
-  pintar(`
-    <h2>Firmá para empezar</h2>
-    <p class="ayuda">${esc(quien.nombre)} · ${esc(equipo.codigo)} · horómetro ${borrador.horom_ini}${borrador.obra ? ' · ' + esc(borrador.obra) : ''}</p>
-    <div class="tarjeta">
-      <canvas class="firma" id="canvas"></canvas>
-      <div style="height:.5rem"></div>
-      <button class="secundaria" id="borrar">Borrar la firma</button>
-    </div>
-    <button class="principal" id="enviar" disabled>Abrir la jornada</button>
-  `);
-  const canvas = document.getElementById('canvas');
-  const enviar = document.getElementById('enviar');
+/**
+ * Apertura corta (entrega 3): foto, horómetro y obra. La revisión del equipo
+ * y la firma se hacen al cerrar, como en la app vieja.
+ */
+async function enviarApertura(btn) {
+  btn.disabled = true; btn.textContent = 'Enviando…';
+  const datos = {
+    equipo: equipo.codigo,
+    legajo: quien.legajo || '',
+    operador: quien.nombre,
+    operador_manual: !!quien.manual,
+    foto_horometro: borrador.foto_horometro,
+    horom_ini: borrador.horom_ini,
+    motivo_correccion: borrador.motivo_correccion || '',
+    confirmo_equipo: !!borrador.confirmo_equipo,
+    obra: borrador.obra || '',
+    ts_foto_ini: borrador.ts_foto_ini || '',
+    revision_al_cierre: true,
+    ...sesionCampo(),
+    ...Camara.gpsParaEnvio()
+  };
+  let r;
+  try {
+    r = await enviarConSesion('abrir', datos, equipo.codigo);
+  } catch (e) {
+    if (e.code === 'CONFIRMAR_EQUIPO') {
+      return preguntarEquipo(borrador.horom_ini, estado.sugerido, () => { borrador.confirmo_equipo = true; aperturaObra(); });
+    }
+    btn.disabled = false; btn.textContent = 'Empezar la jornada';
+    throw e;
+  }
+  if (r.encolado) {
+    guardarAbiertaLocal(equipo.codigo, { op_id: r.op_id, operador: quien.nombre, legajo: quien.legajo, horom_ini: borrador.horom_ini, ts: hoyLocal() + ' ' + horaLocal(), fecha: hoyLocal(), enviada: false, revision_al_cierre: true });
+    Datos.actualizarEquipo(equipo.codigo, { ultimo_operador: quien.nombre, ultima_tarja: hoyLocal(), abierta_por: quien.nombre });
+    return pantallaGuardadoSinSeñal('La jornada quedó abierta en este celular.');
+  }
+  Datos.actualizarEquipo(equipo.codigo, { ultimo_operador: quien.nombre, ultima_tarja: hoyLocal(), abierta_por: quien.nombre });
+  iniciar();
+}
+
+/** Firma con el dedo en un canvas. Devuelve cómo saber si firmó y la imagen (fondo blanco). */
+function armarFirma(canvas, borrar, alCambiar) {
   const ctx = canvas.getContext('2d');
   let firmado = false;
-
   const rect = canvas.getBoundingClientRect();
   const dpr = window.devicePixelRatio || 1;
   canvas.width = rect.width * dpr; canvas.height = rect.height * dpr;
@@ -570,53 +504,20 @@ function aperturaFirma() {
   let dibujando = false;
   const punto = (e) => { const r = canvas.getBoundingClientRect(); return { x: e.clientX - r.left, y: e.clientY - r.top }; };
   canvas.addEventListener('pointerdown', (e) => { e.preventDefault(); dibujando = true; const p = punto(e); ctx.beginPath(); ctx.moveTo(p.x, p.y); });
-  canvas.addEventListener('pointermove', (e) => { if (!dibujando) return; e.preventDefault(); const p = punto(e); ctx.lineTo(p.x, p.y); ctx.stroke(); firmado = true; enviar.disabled = false; });
+  canvas.addEventListener('pointermove', (e) => { if (!dibujando) return; e.preventDefault(); const p = punto(e); ctx.lineTo(p.x, p.y); ctx.stroke(); if (!firmado) { firmado = true; alCambiar(); } });
   ['pointerup', 'pointerleave', 'pointercancel'].forEach((ev) => canvas.addEventListener(ev, () => { dibujando = false; }));
-  document.getElementById('borrar').onclick = () => { ctx.clearRect(0, 0, canvas.width, canvas.height); firmado = false; enviar.disabled = true; };
+  borrar.onclick = () => { ctx.clearRect(0, 0, canvas.width, canvas.height); firmado = false; alCambiar(); };
 
-  enviar.onclick = conError(async () => {
-    if (!firmado) return;
-    enviar.disabled = true; enviar.textContent = 'Enviando…';
-    const plano = document.createElement('canvas');
-    plano.width = canvas.width; plano.height = canvas.height;
-    const c2 = plano.getContext('2d');
-    c2.fillStyle = '#ffffff'; c2.fillRect(0, 0, plano.width, plano.height); c2.drawImage(canvas, 0, 0);
-
-    const datos = {
-      equipo: equipo.codigo,
-      legajo: quien.legajo || '',
-      operador: quien.nombre,
-      operador_manual: !!quien.manual,
-      firma: plano.toDataURL('image/jpeg', 0.8),
-      foto_horometro: borrador.foto_horometro,
-      horom_ini: borrador.horom_ini,
-      motivo_correccion: borrador.motivo_correccion || '',
-      confirmo_equipo: !!borrador.confirmo_equipo,
-      checklist: borrador.checklist || [],
-      obra: borrador.obra || '',
-      ts_foto_ini: borrador.ts_foto_ini || '',
-      ...sesionCampo(),
-      ...Camara.gpsParaEnvio()
-    };
-    let r;
-    try {
-      r = await enviarConSesion('abrir', datos, equipo.codigo);
-    } catch (e) {
-      if (e.code === 'CONFIRMAR_EQUIPO') {
-        return preguntarEquipo(borrador.horom_ini, estado.sugerido, () => { borrador.confirmo_equipo = true; aperturaFirma(); });
-      }
-      enviar.disabled = false; enviar.textContent = 'Abrir la jornada';
-      throw e;
+  return {
+    firmado: () => firmado,
+    imagen: () => {
+      const plano = document.createElement('canvas');
+      plano.width = canvas.width; plano.height = canvas.height;
+      const c2 = plano.getContext('2d');
+      c2.fillStyle = '#ffffff'; c2.fillRect(0, 0, plano.width, plano.height); c2.drawImage(canvas, 0, 0);
+      return plano.toDataURL('image/jpeg', 0.8);
     }
-    if (borrador.checklist.length) localStorage.setItem('tf_checklist_' + equipo.codigo, hoyLocal());
-    if (r.encolado) {
-      guardarAbiertaLocal(equipo.codigo, { op_id: r.op_id, operador: quien.nombre, legajo: quien.legajo, horom_ini: borrador.horom_ini, ts: hoyLocal() + ' ' + horaLocal(), fecha: hoyLocal(), enviada: false });
-      Datos.actualizarEquipo(equipo.codigo, { ultimo_operador: quien.nombre, ultima_tarja: hoyLocal(), abierta_por: quien.nombre });
-      return pantallaGuardadoSinSeñal('La jornada quedó abierta en este celular.');
-    }
-    Datos.actualizarEquipo(equipo.codigo, { ultimo_operador: quien.nombre, ultima_tarja: hoyLocal(), abierta_por: quien.nombre });
-    iniciar();
-  });
+  };
 }
 
 // ---------- jornada abierta por otro ----------
@@ -635,18 +536,34 @@ function pantallaAbiertaPorOtro(prefijo) {
 }
 
 // ---------- cierre ----------
+// Mismo orden que la app vieja (entrega 3): horómetro → revisión del equipo
+// (con los implementos) → parte del día (consumos y firma) → ¡Carga registrada!
+
+let cierre = null;   // lo que el operario viene cargando al cerrar
+
+/** La jornada se abrió corta (sin firma): la revisión del equipo y la firma van ahora. */
+function conRevision() {
+  return !!(estado.abierta && estado.abierta.revision_al_cierre);
+}
+
+function puntosRevision() {
+  if (!conRevision()) return [];
+  return (estado.revision && estado.revision.length) ? estado.revision : Datos.revisionPara(equipo.clasificacion);
+}
 
 function pantallaCierre(prefijo, tercero) {
+  cierre = { tercero: !!tercero, resp: {}, observaciones: '', implementosArmados: false };
   pantallaCamara({
     titulo: 'Foto del horómetro al terminar',
     indicacion: 'Que se lean los números completos.',
-    conValor: (foto, repetir, ts) => cierreValor(foto, repetir, tercero, ts)
+    conValor: (foto, repetir, ts) => cierreValor(foto, repetir, ts)
   });
 }
 
-function cierreValor(foto, repetir, tercero, tsFoto) {
+function cierreValor(foto, repetir, tsFoto) {
   const a = estado.abierta;
   const ini = Number(a.horom_ini);
+  const tercero = cierre.tercero;
   const motivos = estado.motivos_cierre_tercero || ['Se olvidó de cerrar', 'Cambio de turno', 'Otro'];
   pintar(`
     <h2>Horómetro al terminar</h2>
@@ -668,41 +585,16 @@ function cierreValor(foto, repetir, tercero, tsFoto) {
           ${motivos.map((m) => `<button class="opcion" data-m="${esc(m)}">${esc(m)}</button>`).join('')}
         </div>` : ''}
     </div>
-    <div class="tarjeta">
-      <h3 style="margin-top:0">¿Cargaste algo hoy? (litros)</h3>
-      <div class="tenue">Dejá vacío lo que no cargaste.</div>
-      <label>Combustible</label><input type="number" id="fl_comb" inputmode="decimal" min="0" placeholder="0">
-      <label>Aceite de motor</label><input type="number" id="fl_motor" inputmode="decimal" min="0" placeholder="0">
-      <label>Aceite hidráulico</label><input type="number" id="fl_hidr" inputmode="decimal" min="0" placeholder="0">
-      <label>Aceite de transmisión</label><input type="number" id="fl_trans" inputmode="decimal" min="0" placeholder="0">
-      <label>¿Engrasaste?</label>
-      <div class="opciones" id="grasa">
-        <button class="opcion" data-g="Sí">Sí</button>
-        <button class="opcion" data-g="No">No</button>
-      </div>
-    </div>
-    ${implementosPosibles().length ? '<div class="tarjeta" id="implementos"></div>' : ''}
-    <button class="principal" id="enviar" disabled>Cerrar la jornada</button>
+    <button class="principal" id="seguir" disabled>Continuar ›</button>
   `);
 
   const valor = document.getElementById('valor');
   const calc = document.getElementById('calc');
-  const enviar = document.getElementById('enviar');
+  const seguir = document.getElementById('seguir');
   const bloqueExceso = document.getElementById('bloqueExceso');
   const motivoExceso = document.getElementById('motivoExceso');
   let motivo = '';
-  let grasa = '';
-  const FLUIDOS = ['fl_comb', 'fl_motor', 'fl_hidr', 'fl_trans'];
-  const litros = (id) => Number(document.getElementById(id).value) || 0;
   document.getElementById('rep').onclick = repetir;
-  FLUIDOS.forEach((id) => { document.getElementById(id).oninput = () => revisar(); });
-  Implementos.armar(document.getElementById('implementos'), revisar);
-  document.querySelectorAll('#grasa .opcion').forEach((b) => {
-    b.onclick = () => {
-      document.querySelectorAll('#grasa .opcion').forEach((x) => x.classList.remove('elegido'));
-      b.classList.add('elegido'); grasa = b.dataset.g; revisar();
-    };
-  });
 
   function revisar() {
     const v = Number(valor.value);
@@ -720,10 +612,7 @@ function cierreValor(foto, repetir, tercero, tsFoto) {
     else calc.textContent = `Serían ${h.toFixed(1)} horas de trabajo.`;
     bloqueExceso.hidden = !exceso;
     if (tercero && !motivo) ok = false;
-    if (!grasa) ok = false;
-    if (!Implementos.completo()) ok = false;
-    if (FLUIDOS.some((id) => Number(document.getElementById(id).value) < 0)) ok = false;
-    enviar.disabled = !ok;
+    seguir.disabled = !ok;
   }
   valor.oninput = revisar;
   motivoExceso.oninput = revisar;
@@ -736,11 +625,168 @@ function cierreValor(foto, repetir, tercero, tsFoto) {
     });
   }
 
+  seguir.onclick = () => {
+    const v = Number(valor.value);
+    Object.assign(cierre, {
+      foto, tsFoto: tsFoto || '', horom_fin: v, horas: v - ini, motivo,
+      exceso: v - ini > MAX_HORAS, motivo_exceso: motivoExceso.value.trim()
+    });
+    cierreRevision();
+  };
+}
+
+/** Paso 2 de la vieja: implementos usados y revisión del equipo por clasificación. */
+function cierreRevision(volviendo) {
+  const puntos = puntosRevision();
+  const hayImp = implementosPosibles().length > 0;
+  if (!puntos.length && !hayImp) return cierreParte();
+  pintar(`
+    <h2>Revisión del equipo</h2>
+    ${puntos.length ? `<p class="ayuda">Al terminar la jornada, revisá cada punto. Tocá <b>OK</b> si quedó bien o <b>Falla</b> si algo anda mal, y contá brevemente qué viste: eso ayuda al taller a prepararse para el día siguiente.</p>` : ''}
+    ${hayImp ? '<div class="tarjeta" id="implementos"></div>' : ''}
+    ${Revision.secciones(puntos).map((s) => `
+      <div class="tarjeta">
+        <h3 style="margin-top:0">${esc(s.seccion)}</h3>
+        ${s.puntos.map((p) => `
+          <div class="item" data-orden="${p.orden}">
+            <div class="texto">${esc(p.item)}</div>
+            <div class="opciones">
+              <button class="ok" data-estado="OK">✓ OK</button>
+              <button class="problema" data-estado="PROBLEMA">✕ Falla</button>
+            </div>
+            <div class="detalle" hidden></div>
+          </div>`).join('')}
+      </div>`).join('')}
+    ${puntos.length ? `
+      <div class="tarjeta">
+        <label>Observaciones del checklist</label>
+        <div class="tenue">Cualquier detalle general que quieras dejar registrado (opcional).</div>
+        <textarea id="obs" rows="2" placeholder="Ej.: el equipo quedó con poca agua en el radiador…">${esc(cierre.observaciones)}</textarea>
+      </div>` : ''}
+    <button class="principal" id="seguir" disabled>Falta responder</button>
+  `);
+
+  const btn = document.getElementById('seguir');
+  const resp = cierre.resp;
+  // Al volver de sacar la foto de una falla, quedar donde estaba; si no, desde arriba.
+  window.scrollTo(0, volviendo ? cierre.scroll || 0 : 0);
+
+  function revisar() {
+    const listos = puntos.filter((p) => resp[p.orden]).length;
+    const ok = Revision.completa(puntos, resp) && (!hayImp || Implementos.completo());
+    btn.disabled = !ok;
+    btn.textContent = ok ? 'Continuar al parte ›'
+      : listos < puntos.length ? `Falta responder (${listos}/${puntos.length})`
+      : !Revision.completa(puntos, resp) ? 'Falta contar qué viste en la falla'
+      : 'Falta responder los implementos';
+  }
+
+  function armarDetalle(p, r, detalle) {
+    detalle.hidden = false;
+    detalle.innerHTML = `
+      <input type="text" placeholder="¿Qué viste? (obligatorio)" value="${esc(r.comentario || '')}">
+      ${r.foto ? `<img class="previa" src="${r.foto}" alt="Foto de la falla" style="margin-top:.5rem">` : ''}
+      <div style="height:.5rem"></div>
+      <button class="secundaria btn-foto">${r.foto ? 'Repetir la foto' : 'Si podés, sacale una foto'}</button>`;
+    const txt = detalle.querySelector('input');
+    txt.oninput = () => { r.comentario = txt.value; revisar(); };
+    detalle.querySelector('.btn-foto').onclick = () => {
+      cierre.scroll = window.scrollY;
+      pantallaCamara({
+        titulo: p.item,
+        indicacion: 'Que se vea la falla.',
+        conValor: (f) => { r.foto = f; cierreRevision(true); },
+        alVolver: () => cierreRevision(true)
+      });
+    };
+  }
+
+  app.querySelectorAll('.item[data-orden]').forEach((div) => {
+    const orden = Number(div.dataset.orden);
+    const p = puntos.find((x) => x.orden === orden);
+    const detalle = div.querySelector('.detalle');
+    const marcar = () => {
+      const r = resp[orden];
+      div.querySelectorAll('.opciones button').forEach((x) => x.classList.toggle('elegido', !!r && x.dataset.estado === r.estado));
+      if (r && r.estado === 'PROBLEMA') armarDetalle(p, r, detalle);
+      else { detalle.hidden = true; detalle.innerHTML = ''; }
+    };
+    div.querySelectorAll('.opciones button').forEach((b) => {
+      b.onclick = () => {
+        const previa = resp[orden];
+        resp[orden] = b.dataset.estado === 'OK' ? { estado: 'OK' }
+          : { estado: 'PROBLEMA', comentario: previa && previa.comentario || '', foto: previa && previa.foto || '' };
+        marcar(); revisar();
+      };
+    });
+    marcar();
+  });
+
+  const obs = document.getElementById('obs');
+  if (obs) obs.oninput = () => { cierre.observaciones = obs.value; };
+  if (hayImp) {
+    Implementos.armar(document.getElementById('implementos'), revisar, cierre.implementosArmados);
+    cierre.implementosArmados = true;
+  }
+  revisar();
+  btn.onclick = () => cierreParte();
+}
+
+/** Paso 3 de la vieja: consumos y firma. */
+function cierreParte() {
+  const a = estado.abierta;
+  const firmar = conRevision();
+  pintar(`
+    <h2>Parte del día</h2>
+    <div class="tarjeta">
+      <h3 style="margin-top:0">¿Cargaste algo hoy? (litros)</h3>
+      <div class="tenue">Dejá vacío lo que no cargaste.</div>
+      <label>Combustible</label><input type="number" id="fl_comb" inputmode="decimal" min="0" placeholder="0">
+      <label>Aceite de motor</label><input type="number" id="fl_motor" inputmode="decimal" min="0" placeholder="0">
+      <label>Aceite hidráulico</label><input type="number" id="fl_hidr" inputmode="decimal" min="0" placeholder="0">
+      <label>Aceite de transmisión</label><input type="number" id="fl_trans" inputmode="decimal" min="0" placeholder="0">
+      <label>¿Se cargó grasa?</label>
+      <div class="opciones" id="grasa">
+        <button class="opcion" data-g="No">No</button>
+        <button class="opcion" data-g="Sí">Sí</button>
+      </div>
+    </div>
+    ${firmar ? `
+      <div class="tarjeta">
+        <label>Firma del operario</label>
+        <canvas class="firma" id="canvas"></canvas>
+        <div style="height:.5rem"></div>
+        <button class="secundaria" id="borrar">Borrar la firma</button>
+      </div>` : ''}
+    <button class="principal" id="enviar" disabled>✔ Guardar parte</button>
+  `);
+
+  window.scrollTo(0, 0);
+  const enviar = document.getElementById('enviar');
+  let grasa = '';
+  const FLUIDOS = ['fl_comb', 'fl_motor', 'fl_hidr', 'fl_trans'];
+  const litros = (id) => Number(document.getElementById(id).value) || 0;
+  const firma = firmar ? armarFirma(document.getElementById('canvas'), document.getElementById('borrar'), () => revisar()) : null;
+
+  function revisar() {
+    let ok = !!grasa;
+    if (FLUIDOS.some((id) => Number(document.getElementById(id).value) < 0)) ok = false;
+    if (firma && !firma.firmado()) ok = false;
+    enviar.disabled = !ok;
+  }
+  FLUIDOS.forEach((id) => { document.getElementById(id).oninput = revisar; });
+  document.querySelectorAll('#grasa .opcion').forEach((b) => {
+    b.onclick = () => {
+      document.querySelectorAll('#grasa .opcion').forEach((x) => x.classList.remove('elegido'));
+      b.classList.add('elegido'); grasa = b.dataset.g; revisar();
+    };
+  });
+
   enviar.onclick = conError(async () => {
     enviar.disabled = true; enviar.textContent = 'Enviando…';
     const datos = {
-      foto_horometro: foto,
-      horom_fin: Number(valor.value),
+      foto_horometro: cierre.foto,
+      horom_fin: cierre.horom_fin,
       legajo: quien.legajo || '',
       operador: quien.nombre,
       combustible: litros('fl_comb'),
@@ -749,28 +795,46 @@ function cierreValor(foto, repetir, tercero, tsFoto) {
       aceite_trans: litros('fl_trans'),
       grasa,
       implementos: Implementos.valor(),
-      ts_foto_fin: tsFoto || '',
+      ts_foto_fin: cierre.tsFoto,
       ...sesionCampo(),
       ...Camara.gpsParaEnvio()
     };
-    if (tercero) datos.motivo_cierre_tercero = motivo;
-    if (Number(valor.value) - ini > MAX_HORAS) { datos.confirmo_exceso = true; datos.motivo_exceso = motivoExceso.value.trim(); }
+    if (firmar) {
+      datos.revision = Revision.paraEnviar(puntosRevision(), cierre.resp);
+      datos.observaciones = String(cierre.observaciones || '').trim();
+      datos.firma = firma.imagen();
+    }
+    if (cierre.tercero) datos.motivo_cierre_tercero = cierre.motivo;
+    if (cierre.exceso) { datos.confirmo_exceso = true; datos.motivo_exceso = cierre.motivo_exceso; }
     if (a.tarja_id) datos.tarja_id = a.tarja_id;
     else datos.op_id_apertura = a.op_id_apertura;
     let r;
     try {
       r = await enviarConSesion('cerrar', datos, equipo.codigo);
     } catch (e) {
-      enviar.disabled = false; enviar.textContent = 'Cerrar la jornada';
+      enviar.disabled = false; enviar.textContent = '✔ Guardar parte';
       throw e;
     }
     borrarAbiertaLocal(equipo.codigo);
-    Datos.actualizarEquipo(equipo.codigo, { horom_tarja: Number(valor.value), origen_horom: 'TARJA', abierta_por: '', ultimo_operador: quien.nombre, ultima_tarja: hoyLocal() });
+    Datos.actualizarEquipo(equipo.codigo, { horom_tarja: cierre.horom_fin, origen_horom: 'TARJA', abierta_por: '', ultimo_operador: quien.nombre, ultima_tarja: hoyLocal() });
     if (r.encolado) return pantallaGuardadoSinSeñal('La jornada quedó cerrada en este celular.');
-    pintar(aviso('info', `<strong>Jornada cerrada.</strong> ${(Number(valor.value) - ini).toFixed(1)} horas en ${esc(equipo.codigo)}.`) +
-      `<button class="principal" id="ok">Listo</button>`);
-    document.getElementById('ok').onclick = iniciar;
+    pantallaCargaRegistrada(cierre.horas, firmar);
   });
+}
+
+function pantallaCargaRegistrada(horas, conRev) {
+  pintar(`
+    <div class="tarjeta centro">
+      <div class="codigo">✓</div>
+      <h2>¡Carga registrada!</h2>
+      <p class="ayuda">${horas.toFixed(1)} horas en ${esc(equipo.codigo)}. ${conRev ? 'El parte y la revisión quedaron guardados.' : 'El parte quedó guardado.'}</p>
+    </div>
+    <button class="principal" id="otro">Cargar otro equipo</button>
+    <div style="height:.5rem"></div>
+    <button class="secundaria" id="ok">Listo</button>
+  `);
+  document.getElementById('otro').onclick = () => { Selector.borrar(); pantallaSelector(); };
+  document.getElementById('ok').onclick = iniciar;
 }
 
 // ---------- cierre: implementos (batea, carretón, martillo) ----------
@@ -786,16 +850,17 @@ function implementosPosibles() {
  */
 const Implementos = (() => {
   let uso = {};
-  function armar(cont, alCambiar) {
-    uso = {};
+  /** conservar: volver a pintar lo ya respondido (al volver de sacar una foto). */
+  function armar(cont, alCambiar, conservar) {
+    if (!conservar) uso = {};
     if (!cont) return;
     const lista = implementosPosibles();
-    lista.forEach((imp) => { uso[imp.key] = { usado: null, marca: '', chk: {} }; });
+    lista.forEach((imp) => { if (!uso[imp.key]) uso[imp.key] = { usado: null, marca: '', chk: {} }; });
     function pintarTodo() {
       cont.innerHTML = '<h3 style="margin-top:0">Implementos</h3>' + lista.map((imp) => {
         const u = uso[imp.key];
         return `<div class="imp" data-k="${imp.key}">
-          <label>¿Usaste el implemento ${esc(imp.nombre)}${imp.codigo ? ' (' + esc(imp.codigo) + ')' : ''}?</label>
+          <label>¿Se utilizó ${esc(imp.nombre)}${imp.codigo ? ' (' + esc(imp.codigo) + ')' : ''} hoy?</label>
           <div class="opciones">
             <button class="opcion${u.usado === true ? ' elegido' : ''}" data-uso="si">Sí</button>
             <button class="opcion${u.usado === false ? ' elegido' : ''}" data-uso="no">No</button>
@@ -806,7 +871,7 @@ const Implementos = (() => {
             return `<div class="item" data-i="${i}">
               <div class="texto">${esc(it)}</div>
               <div class="opciones">
-                <button class="ok${c.estado === 'OK' ? ' elegido' : ''}" data-estado="OK">✓ Bien</button>
+                <button class="ok${c.estado === 'OK' ? ' elegido' : ''}" data-estado="OK">✓ OK</button>
                 <button class="problema${c.estado === 'FALLA' ? ' elegido' : ''}" data-estado="FALLA">✕ Falla</button>
               </div>
               ${c.estado === 'FALLA' ? `<input type="text" class="det" placeholder="¿Qué viste? (obligatorio)" value="${esc(c.detalle || '')}">` : ''}
