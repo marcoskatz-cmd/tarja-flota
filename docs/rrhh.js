@@ -286,7 +286,7 @@ function bajarExcel(hojas) {
 
 // ---------- usuarios (cuentas de campo: ingreso con nombre y DNI) ----------
 
-const ROLES = { operario: 'Operario', mecanico: 'Mecánico', jefe_taller: 'Jefe de taller', compras: 'Compras' };
+const ROLES = { operario: 'Operario', mecanico: 'Mecánico', jefe_taller: 'Jefe de taller', compras: 'Compras', pavimax: 'Vendedor PAVIMAX' };
 
 async function cargarUsuarios() {
   app.innerHTML = pestanas() + '<div class="cargando">Cargando…</div>';
