@@ -6,10 +6,10 @@
  * Las teselas del mapa (panel) tampoco se cachean.
  */
 
-const CACHE = 'tarja-flota-v13';
+const CACHE = 'tarja-flota-v14';
 // Los assets van con ?v=N igual que en el HTML. Al publicar un cambio hay que
 // subir el número acá y en index.html, panel.html y ayuda.html.
-const V = '12';
+const V = '13';
 const COMUN = 'https://app.ingecosa.com.ar/ingeco.';
 const ARMAZON = [
   './',
@@ -64,8 +64,8 @@ self.addEventListener('fetch', (e) => {
   e.respondWith(
     fetch(e.request, { cache: 'no-cache' })
       .then((r) => {
-        const copia = r.clone();
-        caches.open(CACHE).then((c) => c.put(e.request, copia));
+        // Solo respuestas buenas (opaque: tipografías de otro dominio): un 404 o 500 pasajero no puede pisar la copia que se usa sin señal.
+        if (r.ok || r.type === 'opaque') { const copia = r.clone(); caches.open(CACHE).then((c) => c.put(e.request, copia)); }
         return r;
       })
       .catch(() => caches.match(e.request).then((r) => r || caches.match('./index.html')))

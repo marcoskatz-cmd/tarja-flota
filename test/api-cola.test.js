@@ -37,8 +37,7 @@ function indexedDBFake() {
   };
 }
 
-function armar(respuestas) {
-  const idb = indexedDBFake();
+function armar(respuestas, idb = indexedDBFake()) {
   let online = true;
   const ctx = crearContextoFront(['docs/cola.js', 'docs/api.js'], {
     TARJA_API_URL: '/api',
@@ -104,5 +103,65 @@ module.exports = {
     assert.strictEqual(enviados.map((e) => e.action).join('|'), 'abrir|cerrar');
     assert.strictEqual(enviados[1].tarja_id, 'T1');
     assert.strictEqual((await ctx.API.pendientesEnCola()).length, 0);
+  },
+  'una falla pasajera de Google no descarta la carga: queda en la cola con sus fotos': async () => {
+    let googleAnda = false;
+    const { ctx, setOnline } = armar(() => googleAnda ? { ok: true, data: { tarja: { id: 'T1' } } }
+      : { ok: false, error: 'No se pudo llegar a Google para completar la operación. Probá de nuevo en un momento.' });
+    setOnline(false);
+    await ctx.API.enviar('abrir', { equipo: 'CF-03', foto_horometro: 'data:foto' }, 'CF-03');
+    setOnline(true);
+    await ctx.API.sincronizar(() => {});
+    const cola = await ctx.API.pendientesEnCola();
+    assert.strictEqual(cola.length, 1);
+    assert.strictEqual(cola[0].datos.foto_horometro, 'data:foto');
+    assert.strictEqual((await ctx.API.rechazadas()).length, 0);
+    googleAnda = true;
+    await ctx.API.sincronizar(() => {});
+    assert.strictEqual((await ctx.API.pendientesEnCola()).length, 0);
+  },
+  'un cierre mandado con señal cuya apertura sigue en el celular va a la cola en vez de perderse': async () => {
+    const { ctx, setOnline } = armar(() => ({ ok: false, error: 'Todavía no llegó la apertura de esta jornada. Se va a reintentar cuando llegue.' }));
+    setOnline(false);
+    const a = await ctx.API.enviar('abrir', { equipo: 'CF-03' }, 'CF-03');
+    setOnline(true);
+    const r = await ctx.API.enviar('cerrar', { op_id_apertura: a.op_id, horom_fin: 5 }, 'CF-03');
+    assert.strictEqual(r.encolado, true);
+    assert.strictEqual((await ctx.API.pendientesEnCola()).length, 2);
+    // Si esa apertura no está en el celular, se avisa: no tiene sentido esperarla.
+    await assert.rejects(ctx.API.enviar('cerrar', { op_id_apertura: 'otra', horom_fin: 5 }, 'CF-03'), /no llegó la apertura/);
+  },
+  'con señal muy mala el pedido se corta y la carga pasa a la cola con el mismo op_id': async () => {
+    const plazos = [];
+    const ctx = crearContextoFront(['docs/cola.js', 'docs/api.js'], {
+      TARJA_API_URL: '/api', indexedDB: indexedDBFake(), AbortController, clearTimeout,
+      // El plazo se cumple enseguida; los demás timers del arnés siguen igual.
+      setTimeout: (fn, ms) => { if (ms > 1000) { plazos.push(ms); ms = 5; } return setTimeout(fn, ms); },
+      fetch: (url, o) => new Promise((_, rej) => o.signal.addEventListener('abort', () => rej(new Error('AbortError'))))
+    });
+    const r = await ctx.API.enviar('abrir', { equipo: 'CF-03' }, 'CF-03');
+    assert.strictEqual(r.encolado, true);
+    assert.strictEqual((await ctx.API.pendientesEnCola())[0].id, r.op_id);
+    assert.ok(plazos[0] >= 60000, 'una carga con fotos espera al menos un minuto');
+    await assert.rejects(ctx.API.llamar('estado', { equipo: 'CF-03' }), /No se pudo conectar/);
+    assert.strictEqual(plazos[1], 25000);
+  },
+  'con el celular sin espacio avisa en vez de quedar esperando': async () => {
+    const idb = indexedDBFake();
+    const { ctx, setOnline } = armar(() => ({ ok: true }), idb);
+    const abrir = idb.open;
+    idb.open = (...a) => {
+      const r = abrir(...a);
+      const tx = r.result.transaction;
+      r.result.transaction = (...b) => {
+        r.result.transaction = tx;
+        const t = { objectStore: () => ({ put: () => ({}) }) };
+        setTimeout(() => t.onabort && t.onabort(), 0);
+        return t;
+      };
+      return r;
+    };
+    setOnline(false);
+    await assert.rejects(ctx.API.enviar('abrir', { equipo: 'CF-03' }, 'CF-03'), /sin espacio/);
   }
 };

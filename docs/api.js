@@ -17,6 +17,9 @@ const API_URL = window.TARJA_API_URL;
 
 const SIN_SEÑAL = 'No se pudo conectar con el servidor.';
 const RE_SESION_CAMPO = /Volvé a ingresar con tu DNI/;
+// El servidor contestó, pero Google no guardó la foto en ese momento (falla pasajera).
+const RE_FALLA_PASAJERA = /No se pudo llegar a Google|Google respondió algo inesperado/i;
+const RE_FALTA_APERTURA = /no llegó la apertura/i;
 
 /** Hora del celular 'yyyy-MM-dd HH:mm:ss' (horas de las fotos, de carga y de envío). */
 function tsLocal() {
@@ -25,18 +28,40 @@ function tsLocal() {
 }
 const CON_HORA = ['abrir', 'cerrar'];
 
+/**
+ * Cuánto esperar una respuesta. Con una rayita de señal el pedido puede quedar
+ * colgado varios minutos sin fallar, y mientras tanto la cola no se activa.
+ * Las cargas llevan fotos: se les da más tiempo según lo que pesan.
+ */
+function esperaMaxima(action, largo) {
+  return CON_HORA.includes(action) ? 60000 + Math.round(largo / 10) : 25000;
+}
+
+/** Con el tiempo cumplido corta el pedido. Repetirlo es seguro: el op_id no cambia. */
 async function llamar(action, datos = {}) {
+  // ts_envio: el servidor lo compara con su reloj para saber si la hora del celular es confiable.
+  const cuerpo = JSON.stringify(CON_HORA.includes(action) ? { action, ...datos, ts_envio: tsLocal() } : { action, ...datos });
+  const corte = typeof AbortController !== 'undefined' ? new AbortController() : null;
+  const reloj = corte ? setTimeout(() => corte.abort(), esperaMaxima(action, cuerpo.length)) : null;
+  try {
+    return await pedirConCorte(cuerpo, corte ? corte.signal : undefined);
+  } finally {
+    if (reloj) clearTimeout(reloj);
+  }
+}
+
+async function pedirConCorte(cuerpo, signal) {
   let r;
   try {
     r = await fetch(API_URL, {
       method: 'POST',
       // text/plain evita el preflight CORS, que Apps Script no contesta.
       headers: { 'Content-Type': 'text/plain;charset=utf-8' },
-      // ts_envio: el servidor lo compara con su reloj para saber si la hora del celular es confiable.
-      body: JSON.stringify(CON_HORA.includes(action) ? { action, ...datos, ts_envio: tsLocal() } : { action, ...datos })
+      body: cuerpo,
+      signal
     });
   } catch (e) {
-    // Sin red, fetch tira un TypeError, no devuelve una respuesta fallada.
+    // Sin red (o con el tiempo cumplido), fetch tira un error, no devuelve una respuesta fallada.
     // Si esto no se traduce a SIN_SEÑAL, la cola offline nunca se activa.
     throw new Error(SIN_SEÑAL);
   }
@@ -83,6 +108,8 @@ async function conStore(modo, fn, nombre = STORE) {
     const out = fn(tx.objectStore(nombre));
     tx.oncomplete = () => res(out && out.result !== undefined ? out.result : out);
     tx.onerror = () => rej(new Error('Falló el almacenamiento local.'));
+    // Con el celular lleno la transacción se aborta sin pasar por onerror: sin esto quedaba esperando para siempre.
+    tx.onabort = () => rej(new Error('No se pudo guardar en el celular: puede que esté sin espacio. Borrá algo y volvé a tocar el botón.'));
   });
 }
 
@@ -165,7 +192,9 @@ async function sincronizar(alAvisar) {
         }
         // El servidor todavía no tiene la apertura de este cierre: no es un
         // rechazo, se reintenta en la próxima sincronización.
-        if (/no llegó la apertura/i.test(e.message)) { alAvisar && alAvisar({ tipo: 'espera', item: it }); continue; }
+        if (RE_FALTA_APERTURA.test(e.message)) { alAvisar && alAvisar({ tipo: 'espera', item: it }); continue; }
+        // Google no pudo guardar la foto ahora: se reintenta. Descartarla acá borraba las fotos y la firma.
+        if (RE_FALLA_PASAJERA.test(e.message)) { alAvisar && alAvisar({ tipo: 'espera', item: it }); continue; }
         // Sesión cerrada: no es un rechazo; queda en la cola hasta que esa persona vuelva a ingresar
         // con su DNI. Lo que viene detrás (de esa u otra persona) sigue saliendo.
         if (RE_SESION_CAMPO.test(e.message)) { alAvisar && alAvisar({ tipo: 'sesion', item: it }); continue; }
@@ -183,6 +212,7 @@ async function sincronizar(alAvisar) {
 
 /**
  * Manda ahora; si no hay señal, lo deja en la cola y avisa que quedó guardado.
+ * También va a la cola un cierre cuya apertura sigue guardada en este celular.
  * El op_id se genera una sola vez y viaja con la operación.
  */
 async function enviar(action, datos, equipo) {
@@ -192,7 +222,9 @@ async function enviar(action, datos, equipo) {
     const data = await llamar(action, conOp);
     return { encolado: false, data, op_id: conOp.op_id };
   } catch (e) {
-    if (e.message !== SIN_SEÑAL) throw e;
+    const esperaApertura = RE_FALTA_APERTURA.test(e.message) &&
+      (await pendientesEnCola()).some((it) => it.id === conOp.op_id_apertura);
+    if (e.message !== SIN_SEÑAL && !esperaApertura) throw e;
     await encolar(action, conOp, equipo);
     await avisar();
     return { encolado: true, op_id: conOp.op_id };
