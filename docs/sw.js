@@ -6,10 +6,10 @@
  * Las teselas del mapa (panel) tampoco se cachean.
  */
 
-const CACHE = 'tarja-flota-v13';
+const CACHE = 'tarja-flota-v14';
 // Los assets van con ?v=N igual que en el HTML. Al publicar un cambio hay que
 // subir el número acá y en index.html, panel.html y ayuda.html.
-const V = '12';
+const V = '13';
 const COMUN = 'https://app.ingecosa.com.ar/ingeco.';
 const ARMAZON = [
   './',
@@ -17,6 +17,7 @@ const ARMAZON = [
   './ayuda.html',
   './manifest.json',
   './icono.svg',
+  './icono-192.png',
   './icono-maskable.svg',
   './logos/ingeco.png',
   './estilo.css?v=' + V,
@@ -28,6 +29,7 @@ const ARMAZON = [
   './selector.js?v=' + V,
   './camara.js?v=' + V,
   './revision.js?v=' + V,
+  './instalar.js?v=' + V,
   './app.js?v=' + V
 ];
 

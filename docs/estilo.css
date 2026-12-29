@@ -251,3 +251,17 @@ button.equipo-card:active, .confirmar { border-color: var(--azul); }
 .tarjeta.centro .codigo { font-size: 2.2rem; }
 .tarjeta.confirmar .codigo { font-size: 2.2rem; }
 input[type="search"] { margin-bottom: 0.3rem; }
+
+/* ---- instructivo para guardar la app en el teléfono ---- */
+body.instalando { overflow: hidden; }
+.instalar { position: fixed; inset: 0; z-index: 50; background: var(--fondo); overflow-y: auto; -webkit-overflow-scrolling: touch; }
+.instalar-hoja { max-width: 480px; margin: 0 auto; padding: 1.5rem 1.25rem calc(1.5rem + env(safe-area-inset-bottom)); }
+.instalar-icono { width: 72px; height: 72px; border-radius: 16px; display: block; margin-bottom: 1rem; }
+.instalar h2 { font-size: 1.6rem; line-height: 1.2; margin-bottom: 0.4rem; }
+.instalar-pasos { list-style: none; margin: 0 0 1.25rem; padding: 0; }
+.instalar-pasos li { display: flex; align-items: center; gap: 0.9rem; padding: 0.8rem 0; border-bottom: 1px solid var(--linea); font-size: 1.05rem; }
+.instalar-pasos .ic { flex: 0 0 48px; height: 48px; display: grid; place-items: center; border: 1px solid var(--linea-fuerte); border-radius: var(--radio-s); background: var(--superficie); overflow: hidden; }
+.instalar-pasos .ic svg { width: 26px; height: 26px; fill: none; stroke: var(--azul); stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+.instalar-pasos .ic img { width: 100%; height: 100%; display: block; }
+.instalar a.principal { display: block; text-align: center; text-decoration: none; padding: 1.05rem; font-size: 1.05rem; font-weight: 700; border-radius: var(--radio-s); background: var(--azul); color: #fff; }
+.instalar .secundaria { margin-top: 0.6rem; }
